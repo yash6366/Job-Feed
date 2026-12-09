@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fresher Jobs</title>
+<meta name="theme-color" content="#0f766e">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #111827; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #0f766e; --accent-soft: #ccfbf1; --chip: #eef2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1114; --card: #131b20; --text: #e5e7eb; --muted: #9ca3af; --line: #233038;
+            --accent: #2dd4bf; --accent-soft: #134e4a; --chip: #1c262c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg);
+           padding: calc(12px + env(safe-area-inset-top)) 16px 8px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 1.25rem; margin: 0 0 10px; }
+  h1 span { color: var(--accent); }
+  .search { position: relative; }
+  .search input { width: 100%; font-size: 16px; padding: 12px 40px 12px 14px; border-radius: 12px;
+                  border: 1px solid var(--line); background: var(--card); color: var(--text); outline: none; }
+  .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+  .search button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+                   border: 0; background: none; color: var(--muted); font-size: 20px; padding: 6px 10px; cursor: pointer; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; border: 1px solid var(--line); background: var(--chip); color: var(--text);
+          padding: 8px 14px; border-radius: 999px; font-size: 14px; cursor: pointer; min-height: 36px; }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  main { padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; }
+  .count { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .job { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .job h2 { font-size: 1.05rem; margin: 0 0 2px; }
+  .company { color: var(--muted); margin: 0 0 10px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; margin-bottom: 12px; }
+  .tag { background: var(--chip); padding: 3px 9px; border-radius: 6px; }
+  .tag.exp { background: var(--accent-soft); color: var(--text); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .date { color: var(--muted); font-size: 13px; }
+  .apply { background: var(--accent); color: var(--bg); text-decoration: none; font-weight: 600;
+           padding: 9px 16px; border-radius: 10px; font-size: 14px; }
+  .empty, .error { text-align: center; color: var(--muted); padding: 40px 12px; }
+  mark { background: var(--accent-soft); color: inherit; border-radius: 3px; }
+  @media (min-width: 720px) {
+    header { padding-left: max(16px, calc((100% - 720px) / 2 + 16px)); padding-right: max(16px, calc((100% - 720px) / 2 + 16px)); }
+    ul { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fresher <span>Jobs</span></h1>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search roles, e.g. analyst" autocomplete="off" enterkeyhint="search" aria-label="Search roles">
+    <button id="clear" type="button" aria-label="Clear search" hidden>×</button>
+  </div>
+  <nav class="chips" id="cities" aria-label="Filter by city"></nav>
+</header>
+<main>
+  <p class="count" id="count" aria-live="polite">Loading…</p>
+  <ul id="list"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const state = Object.fromEntries(["city", "q"].map(k => [k, new URLSearchParams(location.search).get(k) || ""]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = d => new Date(d + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+function highlight(title, q) {
+  if (!q) return esc(title);
+  const i = title.toLowerCase().indexOf(q.toLowerCase());
+  return i < 0 ? esc(title) : esc(title.slice(0, i)) + "<mark>" + esc(title.slice(i, i + q.length)) + "</mark>" + esc(title.slice(i + q.length));
+}
+
+function renderCities(cities) {
+  $("cities").innerHTML = ["All", ...cities].map(c => {
+    const val = c === "All" ? "" : c;
+    return `<button class="chip" type="button" data-city="${esc(val)}" aria-pressed="${state.city.toLowerCase() === val.toLowerCase()}">${esc(c)}</button>`;
+  }).join("");
+}
+
+let seq = 0;
+async function load() {
+  const params = new URLSearchParams();
+  if (state.city) params.set("city", state.city);
+  if (state.q.trim()) params.set("q", state.q.trim());
+  history.replaceState(null, "", params.toString() ? "?" + params : location.pathname);
+  const mine = ++seq;
+  try {
+    const res = await fetch("/jobs?" + params);
+    if (!res.ok) throw new Error(res.status);
+    const jobs = await res.json();
+    if (mine !== seq) return;   // a newer request already started
+    $("count").textContent = `${jobs.length} fresher job${jobs.length === 1 ? "" : "s"}` + (state.city ? ` in ${state.city}` : "");
+    $("list").innerHTML = jobs.length ? jobs.map(j => `
+      <li class="job">
+        <h2>${highlight(j.title, state.q.trim())}</h2>
+        <p class="company">${esc(j.company)}</p>
+        <div class="meta"><span class="tag">📍 ${esc(j.city)}</span><span class="tag exp">${esc(j.experience)}</span></div>
+        <div class="row"><span class="date">Posted ${fmtDate(j.posted_on)}</span>
+          <a class="apply" href="${esc(j.url)}" target="_blank" rel="noopener">Apply</a></div>
+      </li>`).join("")
+      : `<li class="empty">No fresher jobs match. Try another city or search.</li>`;
+  } catch (e) {
+    if (mine === seq) { $("count").textContent = ""; $("list").innerHTML = `<li class="error">Couldn't load jobs. Is the server running?</li>`; }
+  }
+}
+
+async function init() {
+  $("q").value = state.q;
+  $("clear").hidden = !state.q;
+  try {
+    const all = await (await fetch("/jobs")).json();
+    const counts = {};
+    all.forEach(j => counts[j.city] = (counts[j.city] || 0) + 1);
+    renderCities(Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b)));
+  } catch { renderCities([]); }
+  load();
+}
+
+let t;
+$("q").addEventListener("input", e => {
+  state.q = e.target.value; $("clear").hidden = !state.q;
+  clearTimeout(t); t = setTimeout(load, 200);
+});
+$("clear").addEventListener("click", () => { $("q").value = state.q = ""; $("clear").hidden = true; $("q").focus(); load(); });
+$("cities").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  state.city = b.dataset.city;
+  document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", c === b));
+  load();
+});
+init();
+</script>
+</body>
+</html>
